@@ -11,7 +11,7 @@ interface Props {
   images: string[];
 }
 
-const PHOTO_LOAD_TIMEOUT_MS = 30000;
+const PHOTO_LOAD_TIMEOUT_MS = 60000;
 
 const describePhotoUrl = (url: string) => {
   if (url.startsWith('blob:')) return '本机上传照片';
