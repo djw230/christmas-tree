@@ -12,27 +12,16 @@ export const COLOR_PALETTE = {
   bg: '#070b18'         // 午夜深蓝
 };
 
-// Helper to generate data URI - ensures no network errors for default images
-const generatePlaceholder = (text: string, bg: string, color: string) => {
-  const svg = `
-  <svg width="400" height="400" xmlns="http://www.w3.org/2000/svg">
-    <rect width="100%" height="100%" fill="${bg}" opacity="0.85"/>
-    <rect width="100%" height="100%" fill="none" stroke="${color}" stroke-width="8" stroke-opacity="0.6"/>
-    <circle cx="200" cy="200" r="60" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="6,6">
-      <animateTransform attributeName="transform" type="rotate" from="0 200 200" to="360 200 200" dur="12s" repeatCount="indefinite"/>
-    </circle>
-    <text x="50%" y="50%" font-family="serif" font-size="26" fill="${color}" font-weight="bold" dominant-baseline="middle" text-anchor="middle">${text}</text>
-  </svg>`;
-  return `data:image/svg+xml;base64,${btoa(svg)}`;
-};
-
+// 内置回忆照片：打包在 public/assets/photos/，随站点一起发布，
+// 任何设备（手机/电脑）首次打开都会默认加载，无需本机上传。
+// 使用相对路径，兼容 GitHub Pages 等子路径部署。
 export const GALLERY_IMAGES = [
-  generatePlaceholder('CHRISTMAS 01', '#141a30', '#ffd98a'),
-  generatePlaceholder('CHRISTMAS 02', '#2a1218', '#ff5964'),
-  generatePlaceholder('CHRISTMAS 03', '#141a30', '#9fd8ff'),
-  generatePlaceholder('CHRISTMAS 04', '#12251c', '#7ee0a3'),
-  generatePlaceholder('CHRISTMAS 05', '#141a30', '#ffd98a'),
-  generatePlaceholder('CHRISTMAS 06', '#2a1218', '#ff5964'),
-  generatePlaceholder('CHRISTMAS 07', '#141a30', '#9fd8ff'),
-  generatePlaceholder('CHRISTMAS 08', '#12251c', '#7ee0a3'),
+  'assets/photos/photo-01.jpg',
+  'assets/photos/photo-02.jpg',
+  'assets/photos/photo-03.jpg',
+  'assets/photos/photo-04.jpg',
+  'assets/photos/photo-05.jpg',
+  'assets/photos/photo-06.jpg',
+  'assets/photos/photo-07.jpg',
+  'assets/photos/photo-08.jpg',
 ];

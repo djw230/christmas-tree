@@ -21,7 +21,7 @@ const App: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState(true);
   // 用户上传的照片（持久化到 IndexedDB，刷新后仍在）
   const [userImages, setUserImages] = useState<{ id: string; url: string }[]>([]);
-  // 被删除的内置示例图
+  // 被删除的内置照片（记录在 localStorage，换设备不影响其他访客）
   const [removedDefaults, setRemovedDefaults] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(REMOVED_DEFAULTS_KEY) || '[]'); }
     catch { return []; }
@@ -39,7 +39,7 @@ const App: React.FC = () => {
     return () => { alive = false; };
   }, []);
 
-  // 相册 = 用户持久化照片 + 未被删除的内置示例图
+  // 相册 = 用户本机上传照片 + 未被删除的内置照片（内置照片随站点发布，所有设备可见）
   // 必须 useMemo：本组件随音频数据每帧重渲染，若每次新建数组会导致
   // PhotoGallery 的 useMemo([images]) 失效、照片位置每帧随机重排（抖动）
   const galleryImages = useMemo(() => [
@@ -164,7 +164,7 @@ const App: React.FC = () => {
       URL.revokeObjectURL(item.url);
       setUserImages(prev => prev.filter(u => u.url !== url));
     } else {
-      // 内置示例图：记录删除状态，不再显示
+      // 内置照片：记录删除状态，不再显示
       setRemovedDefaults(prev => {
         const next = [...prev, url];
         try { localStorage.setItem(REMOVED_DEFAULTS_KEY, JSON.stringify(next)); } catch {}

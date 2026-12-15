@@ -153,7 +153,7 @@ const UIOverlay: React.FC<Props> = ({
                             ))}
                         </div>
                         <div className="text-[10px] text-center" style={{ color: 'rgba(255,255,255,0.35)' }}>
-                            支持 JPG / PNG / WEBP，照片保存在本机浏览器，悬停可删除
+                            内置照片随页面加载；也支持上传 JPG / PNG / WEBP（仅存于本机浏览器），悬停可删除
                         </div>
                     </div>
                 )}
