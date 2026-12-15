@@ -1,14 +1,89 @@
-import React, { useRef, useMemo } from 'react';
+import React, { useRef, useMemo, useState, useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Image } from '@react-three/drei';
 import * as THREE from 'three';
 import { Gesture, HandData } from '../types';
+import { reportAppError } from '../lib/errorReporting';
 
 interface Props {
   handData: HandData;
   setHovered: (hovered: boolean) => void;
   images: string[];
 }
+
+const PHOTO_LOAD_TIMEOUT_MS = 30000;
+
+const describePhotoUrl = (url: string) => {
+  if (url.startsWith('blob:')) return '本机上传照片';
+  return url.length > 200 ? `${url.slice(0, 200)}…` : url;
+};
+
+/**
+ * 非阻塞加载照片贴图。
+ * 以前用 drei 的 <Image url> 内部走 useLoader/Suspense：任何一张照片加载慢或失败，
+ * 都会让整个 App 的 <Suspense> 一直停在“Lighting up...”，导致圣诞树都渲染不出来。
+ * 这里改为手动加载贴图，加载完成后才渲染照片；树和相框会立即显示。
+ */
+const AsyncPhoto: React.FC<{ url: string }> = ({ url }) => {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setTexture(null);
+    const label = describePhotoUrl(url);
+    const loader = new THREE.TextureLoader();
+    const timeout = window.setTimeout(() => {
+      if (alive) {
+        reportAppError(
+          'photo',
+          `照片加载超时（超过 ${PHOTO_LOAD_TIMEOUT_MS / 1000} 秒）`,
+          label
+        );
+      }
+    }, PHOTO_LOAD_TIMEOUT_MS);
+
+    loader.load(
+      url,
+      (loaded) => {
+        if (!alive) {
+          loaded.dispose();
+          return;
+        }
+        window.clearTimeout(timeout);
+        setTexture(loaded);
+      },
+      undefined,
+      () => {
+        if (!alive) return;
+        window.clearTimeout(timeout);
+        reportAppError('photo', '照片加载失败（网络异常或图片无法解码）', label);
+      }
+    );
+
+    return () => {
+      alive = false;
+      window.clearTimeout(timeout);
+    };
+  }, [url]);
+
+  useEffect(
+    () => () => {
+      texture?.dispose();
+    },
+    [texture]
+  );
+
+  if (!texture) return null;
+
+  return (
+    <Image
+      texture={texture}
+      transparent
+      opacity={0.9}
+      side={THREE.DoubleSide}
+    />
+  );
+};
 
 const PhotoGallery: React.FC<Props> = ({ handData, setHovered, images }) => {
   const { camera } = useThree();
@@ -154,12 +229,7 @@ const PhotoGallery: React.FC<Props> = ({ handData, setHovered, images }) => {
             rotation={config.rotation}
             userData={{ index: i }}
         >
-            <Image 
-                url={config.url} 
-                transparent 
-                opacity={0.9} 
-                side={THREE.DoubleSide}
-            />
+            <AsyncPhoto url={config.url} />
             {/* Hollow Golden Picture Frame (Constructed of 4 sides) */}
             <group>
                 {/* Top Bar */}

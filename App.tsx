@@ -7,12 +7,57 @@ import AudioHandler from './components/AudioHandler';
 import IntroOverlay from './components/IntroOverlay';
 import { PARTICLE_COUNT, COLOR_PALETTE, GALLERY_IMAGES } from './constants';
 import { saveImage, deleteImage, loadImages } from './lib/imageStore';
+import ErrorBoundary from './components/ErrorBoundary';
+import DiagnosticsPanel from './components/DiagnosticsPanel';
+import UnsupportedScreen from './components/UnsupportedScreen';
+import { useProgress } from '@react-three/drei';
+import { detectWebGLSupport } from './lib/webglSupport';
+import { reportAppError } from './lib/errorReporting';
 
 const DEFAULT_AUDIO = "audio/christmas-by-ikson.mp3";
 const REMOVED_DEFAULTS_KEY = 'ct_removed_defaults';
 
 /** 轻量模式：?lite=1 时降低粒子与后处理开销，适配低性能设备 */
 const LITE_MODE = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('lite');
+
+/**
+ * 3D 场景首次挂载时的等待界面。
+ * 这里显示实际加载进度；若超过 15 秒仍没有完成，给出网络/浏览器提示。
+ */
+const SceneLoadingFallback: React.FC = () => {
+  const { active, progress, loaded, total } = useProgress();
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 15000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const percent = Math.max(0, Math.min(100, Math.round(progress)));
+
+  return (
+    <div className="absolute inset-0 z-[5] flex items-center justify-center px-6 text-center">
+      <div>
+        <div
+          className="font-display italic text-lg tracking-widest"
+          style={{ color: COLOR_PALETTE.primary }}
+        >
+          正在点亮圣诞树…
+        </div>
+        <div className="mt-3 text-xs" style={{ color: 'rgba(255,255,255,0.55)' }}>
+          {active && total > 0
+            ? `正在加载资源 ${loaded}/${total}（${percent}%）`
+            : '正在准备 3D 场景'}
+        </div>
+        {slow ? (
+          <div className="mt-3 max-w-xs text-[11px] leading-relaxed" style={{ color: '#ffb4a4' }}>
+            加载时间较长，请检查网络；如果在微信 / QQ 内置浏览器中打开，请改用 Chrome 或 Safari。
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+};
 
 const App: React.FC = () => {
   const [mode, setMode] = useState<AppMode>(AppMode.TREE);
@@ -53,6 +98,8 @@ const App: React.FC = () => {
   // 内置预览等嵌入环境可能以 0×0 视口加载页面且 ResizeObserver 不补发，
   // 通过轮换 key 强制重挂 3D 场景，让画布在真实尺寸下重新初始化
   const [experienceKey, setExperienceKey] = useState(0);
+  // 启动前探测 WebGL2（three.js 当前版本需要 WebGL2）
+  const [webglInfo] = useState(() => detectWebGLSupport());
 
   // Audio State
   const [audioUrl, setAudioUrl] = useState<string>(DEFAULT_AUDIO);
@@ -183,6 +230,92 @@ const App: React.FC = () => {
     }
   };
 
+  // 全局错误捕获：同源资源（照片/脚本/音频）、运行时异常、WebGL 上下文丢失
+  useEffect(() => {
+    const isSameOrigin = (url: string) => {
+      if (!url || url.startsWith('data:') || url.startsWith('blob:')) return false;
+      try {
+        return new URL(url, window.location.href).origin === window.location.origin;
+      } catch {
+        return false;
+      }
+    };
+
+    const onWindowError = (event: ErrorEvent) => {
+      const target = event.target;
+      if (
+        target &&
+        target !== (window as unknown as EventTarget) &&
+        (target as HTMLElement).tagName
+      ) {
+        const element = target as HTMLElement;
+        const tag = element.tagName.toLowerCase();
+        if (['img', 'script', 'link', 'audio', 'video', 'source'].includes(tag)) {
+          const media = element as HTMLElement & { currentSrc?: string; src?: string; href?: string };
+          const url = media.currentSrc || media.src || media.href || '';
+          if (url && isSameOrigin(url)) {
+            reportAppError('resource', `${tag.toUpperCase()} 资源加载失败`, url);
+          }
+        }
+        return;
+      }
+
+      if (event.message && event.filename && isSameOrigin(event.filename)) {
+        reportAppError(
+          'runtime',
+          event.message,
+          `${event.filename}:${event.lineno}:${event.colno}`
+        );
+      }
+    };
+
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      if (reason instanceof Error) {
+        const stack = reason.stack || '';
+        const fromApp = !stack || stack.includes(window.location.origin) || stack.includes('/assets/');
+        if (fromApp) {
+          reportAppError(
+            'runtime',
+            `未处理的 Promise 异常：${reason.message}`,
+            stack.slice(0, 1000)
+          );
+        }
+      } else {
+        const message = String(reason);
+        if (message && message.length < 500) {
+          reportAppError('runtime', '未处理的 Promise 异常', message);
+        }
+      }
+    };
+
+    const onContextLost = (event: Event) => {
+      if (event.target instanceof HTMLCanvasElement) {
+        // 允许浏览器尝试恢复上下文，同时把问题显示给用户
+        event.preventDefault();
+        reportAppError(
+          'webgl',
+          'WebGL 上下文丢失',
+          '可能是 GPU 内存不足、驱动异常或被系统回收；请重新加载或切换到轻量模式'
+        );
+      }
+    };
+
+    window.addEventListener('error', onWindowError, true);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    document.addEventListener('webglcontextlost', onContextLost, true);
+
+    return () => {
+      window.removeEventListener('error', onWindowError, true);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      document.removeEventListener('webglcontextlost', onContextLost, true);
+    };
+  }, []);
+
+  if (!webglInfo.supported) {
+    return <UnsupportedScreen info={webglInfo} />;
+  }
+
   return (
     <div
         className="w-full h-screen text-white overflow-hidden relative"
@@ -231,23 +364,21 @@ const App: React.FC = () => {
         />
       )}
 
-      <Suspense fallback={
-        <div className="absolute inset-0 flex items-center justify-center font-display italic text-lg tracking-widest animate-pulse"
-             style={{ color: COLOR_PALETTE.primary }}>
-            Lighting up the Christmas Tree...
-        </div>
-      }>
-        <Experience
-            key={experienceKey}
-            mode={mode}
-            audioData={audioData}
-            handData={handData}
-            config={config}
-            images={galleryImages}
-        />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<SceneLoadingFallback />}>
+          <Experience
+              key={experienceKey}
+              mode={mode}
+              audioData={audioData}
+              handData={handData}
+              config={config}
+              images={galleryImages}
+          />
+        </Suspense>
+      </ErrorBoundary>
 
       {showIntro && <IntroOverlay onFinished={() => setShowIntro(false)} soundBlocked={soundBlocked} />}
+      <DiagnosticsPanel webgl={webglInfo} />
     </div>
   );
 };
